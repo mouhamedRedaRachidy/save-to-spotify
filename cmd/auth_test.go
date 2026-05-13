@@ -130,6 +130,149 @@ func TestGetValidToken_CorruptDPoPKey(t *testing.T) {
 	}
 }
 
+func TestGetValidToken_EnvVarWithRefreshToken(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv(config.EnvVarAuthToken, "env-token-123")
+	t.Setenv(config.EnvVarRefreshToken, "env-refresh-456")
+
+	token, err := getValidToken()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// No DPoP key and no network — refresh will fail, so fall back to the
+	// original env var access token.
+	if token.AccessToken != "env-token-123" {
+		t.Errorf("AccessToken = %q, want %q", token.AccessToken, "env-token-123")
+	}
+	if token.TokenType != "Bearer" {
+		t.Errorf("TokenType = %q, want %q", token.TokenType, "Bearer")
+	}
+}
+
+func TestGetValidToken_EnvVarRefreshWithSavedToken(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv(config.EnvVarAuthToken, "stale-env-token")
+	t.Setenv(config.EnvVarRefreshToken, "env-refresh-456")
+
+	// Save a valid token to disk (simulates a previous successful refresh)
+	savedToken := &config.TokenData{
+		AccessToken:  "saved-refreshed-token",
+		RefreshToken: "env-refresh-456",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+		Scopes:       "sts-content-management",
+	}
+	if err := config.SaveToken(savedToken); err != nil {
+		t.Fatal(err)
+	}
+
+	token, err := getValidToken()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Should prefer the valid saved token over the stale env var token
+	if token.AccessToken != "saved-refreshed-token" {
+		t.Errorf("AccessToken = %q, want %q", token.AccessToken, "saved-refreshed-token")
+	}
+}
+
+func TestGetValidToken_EnvVarRefreshWithExpiredSavedToken(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv(config.EnvVarAuthToken, "env-token-123")
+	t.Setenv(config.EnvVarRefreshToken, "env-refresh-456")
+
+	// Save an expired token to disk
+	expiredToken := &config.TokenData{
+		AccessToken:  "expired-token",
+		RefreshToken: "env-refresh-456",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(-1 * time.Hour),
+		Scopes:       "sts-content-management",
+	}
+	if err := config.SaveToken(expiredToken); err != nil {
+		t.Fatal(err)
+	}
+
+	token, err := getValidToken()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// Expired saved token should be ignored, refresh will
+	// fail (no network), so we fall back to the env var token.
+	if token.AccessToken != "env-token-123" {
+		t.Errorf("AccessToken = %q, want %q", token.AccessToken, "env-token-123")
+	}
+}
+
+func TestGetValidToken_EnvVarRefreshDPoPKeyFromEnv(t *testing.T) {
+	// Generate a DPoP key and set it as an env var alongside both tokens
+	key, err := auth.GenerateDPoPKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyData, err := key.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv(config.EnvVarAuthToken, "test-access-token")
+	t.Setenv(config.EnvVarRefreshToken, "test-refresh-token")
+	t.Setenv(config.EnvVarDPoPKey, string(keyData))
+
+	oldKey := dpopKey
+	dpopKey = nil
+	t.Cleanup(func() { dpopKey = oldKey })
+
+	_, err = getValidToken()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// dpopKey should be loaded from the env var
+	if dpopKey == nil {
+		t.Fatalf("dpopKey should be loaded from %s env var", config.EnvVarDPoPKey)
+	}
+}
+
+func TestGetValidToken_EnvVarRefreshDPoPKeyFromDisk(t *testing.T) {
+	key, err := auth.GenerateDPoPKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyData, err := key.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv(config.EnvVarAuthToken, "test-access-token")
+	t.Setenv(config.EnvVarRefreshToken, "test-refresh-token")
+	// Intentionally NOT setting SAVE_TO_SPOTIFY_DPOP_KEY
+
+	if err := config.SaveDPoPKey(keyData); err != nil {
+		t.Fatal(err)
+	}
+
+	oldKey := dpopKey
+	dpopKey = nil
+	t.Cleanup(func() { dpopKey = oldKey })
+
+	_, err = getValidToken()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if dpopKey == nil {
+		t.Fatalf("dpopKey should be loaded from disk when %s is not set", config.EnvVarDPoPKey)
+	}
+}
+
 func TestAPIRequests_UseBearerWithDPoP(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", tmp)

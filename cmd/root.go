@@ -165,10 +165,12 @@ Note: Show and episode metadata is immutable after creation. To modify,
 delete and recreate with the desired fields.
 
 Environment variables:
-  SAVE_TO_SPOTIFY_AUTH_TOKEN    Bearer token (skips OAuth; no refresh)
-  SAVE_TO_SPOTIFY_BACKEND_URL   Override the backend URL (default: https://saveto.spotify.com)
-  SAVE_TO_SPOTIFY_TIMEOUT       API timeout duration (e.g. 30s, 2m)
-  SAVE_TO_SPOTIFY_CLIENT_ID     OAuth client ID override
+  SAVE_TO_SPOTIFY_AUTH_TOKEN         Bearer token (skips OAuth; no refresh without REFRESH_TOKEN)
+  SAVE_TO_SPOTIFY_REFRESH_TOKEN      Refresh token (set with AUTH_TOKEN for auto-refresh in CI/CD)
+  SAVE_TO_SPOTIFY_DPOP_KEY           DPoP private key JSON (for refreshing DPoP-bound tokens in CI/CD)
+  SAVE_TO_SPOTIFY_BACKEND_URL        Override the backend URL (default: https://saveto.spotify.com)
+  SAVE_TO_SPOTIFY_TIMEOUT            API timeout duration (e.g. 30s, 2m)
+  SAVE_TO_SPOTIFY_CLIENT_ID          OAuth client ID override
   SAVE_TO_SPOTIFY_NO_UPDATE_CHECK    Disable the passive update check that runs after successful commands
   SAVE_TO_SPOTIFY_RELEASES_URL       Override the releases download URL
   SAVE_TO_SPOTIFY_RELEASES_API_URL   Override the version check URL

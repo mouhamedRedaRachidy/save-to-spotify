@@ -276,9 +276,16 @@ func handleToken() error {
 
 // getValidToken loads the token and refreshes if expired.
 // It also loads the DPoP key into the package-level dpopKey variable.
+// When SAVE_TO_SPOTIFY_AUTH_TOKEN and SAVE_TO_SPOTIFY_REFRESH_TOKEN are both set,
+// the CLI auto-refreshes the access token — making it suitable for CI/CD.
 func getValidToken() (*config.TokenData, error) {
 	if t := os.Getenv(config.EnvVarAuthToken); t != "" {
 		dpopKey = nil
+
+		if rt := os.Getenv(config.EnvVarRefreshToken); rt != "" {
+			return getValidTokenWithRefresh(t, rt)
+		}
+
 		return &config.TokenData{
 			AccessToken: t,
 			TokenType:   "Bearer",
@@ -313,6 +320,49 @@ func getValidToken() (*config.TokenData, error) {
 
 	if err := config.SaveToken(newToken); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: could not save refreshed token: %v\n", err)
+	}
+
+	return newToken, nil
+}
+
+// getValidTokenWithRefresh handles token retrieval when both
+// SAVE_TO_SPOTIFY_AUTH_TOKEN and SAVE_TO_SPOTIFY_REFRESH_TOKEN are set.
+// It attempts to refresh the access token using the refresh token,
+// falling back to the provided access token if refresh fails.
+// The DPoP key is loaded from SAVE_TO_SPOTIFY_DPOP_KEY env var or from disk.
+func getValidTokenWithRefresh(accessToken, refreshToken string) (*config.TokenData, error) {
+	// First check for a saved token from a previous refresh in the same session
+	if savedToken, err := config.LoadToken(); err == nil && !savedToken.IsExpired() {
+		loadDPoPKey()
+		return savedToken, nil
+	}
+
+	// Load DPoP key — try env var first, then disk
+	if dk := os.Getenv(config.EnvVarDPoPKey); dk != "" {
+		if key, err := auth.UnmarshalDPoPKey([]byte(dk)); err == nil {
+			dpopKey = key
+		}
+	} else {
+		loadDPoPKey()
+	}
+
+	info("Token expired, refreshing...\n")
+	newToken, err := auth.RefreshAccessToken(httpClient, refreshToken, dpopKey)
+	if err != nil {
+		info("Token refresh failed, using env var token directly: %v\n", err)
+		return &config.TokenData{
+			AccessToken: accessToken,
+			TokenType:   "Bearer",
+		}, nil
+	}
+
+	if newToken.RefreshToken == "" {
+		newToken.RefreshToken = refreshToken
+	}
+
+	// Save for subsequent commands in the same CI job
+	if err := config.SaveToken(newToken); err != nil {
+		info("Warning: could not save refreshed token: %v\n", err)
 	}
 
 	return newToken, nil
