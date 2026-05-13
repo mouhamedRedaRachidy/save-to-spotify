@@ -16,6 +16,8 @@ const (
 	RedirectURI          = "http://127.0.0.1:%d/callback"
 	RedirectPort         = 8085
 	EnvVarAuthToken      = "SAVE_TO_SPOTIFY_AUTH_TOKEN"
+	EnvVarRefreshToken   = "SAVE_TO_SPOTIFY_REFRESH_TOKEN"
+	EnvVarDPoPKey        = "SAVE_TO_SPOTIFY_DPOP_KEY"
 	EnvVarBackendURL     = "SAVE_TO_SPOTIFY_BACKEND_URL"
 	EnvVarTimeout        = "SAVE_TO_SPOTIFY_TIMEOUT"
 	EnvVarClientID       = "SAVE_TO_SPOTIFY_CLIENT_ID"

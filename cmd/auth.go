@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spotify/save-to-spotify/auth"
 	"github.com/spotify/save-to-spotify/config"
+	"github.com/spotify/save-to-spotify/internal/jwt"
 )
 
 const callbackTimeout = 5 * time.Minute
@@ -20,6 +22,8 @@ Commands:
   login    Authenticate with Spotify
   status   Show current authentication status
   logout   Remove stored credentials
+  export   Print environment variable exports for CI/CD
+  refresh  Force-refresh the stored token (file or env)
 `, binName)
 }
 
@@ -44,6 +48,18 @@ func handleAuth(args []string) error {
 			return nil
 		}
 		return handleLogout()
+	case "export":
+		if len(args) > 1 && isHelp(args[1]) {
+			fmt.Printf("Usage: %s auth export [--json]\n\nPrint environment variable exports for CI/CD setup.\n", binName)
+			return nil
+		}
+		return handleAuthExport(args[1:])
+	case "refresh":
+		if len(args) > 1 && isHelp(args[1]) {
+			fmt.Printf("Usage: %s auth refresh\n\nForce-refresh the stored token (file or env).\n", binName)
+			return nil
+		}
+		return handleAuthRefresh()
 	case "-h", "--help", "help":
 		printAuthUsage()
 		return nil
@@ -201,14 +217,37 @@ type authStatusOutput struct {
 func handleStatus() error {
 	if t := os.Getenv(config.EnvVarAuthToken); t != "" {
 		if config.JSONMode() {
-			return printJSON(authStatusOutput{
+			rt := os.Getenv(config.EnvVarRefreshToken)
+			out := authStatusOutput{
 				Authenticated: true,
 				TokenValid:    true,
-			})
+			}
+			if rt != "" {
+				// Try JWT decoding for more precise status
+				if exp, err := jwt.DecodeExpiry(t); err == nil {
+					out.TokenValid = time.Now().Before(exp.Add(-60 * time.Second))
+					out.ExpiresInSeconds = int(time.Until(exp).Seconds())
+				}
+			}
+			return printJSON(out)
 		}
 		fmt.Printf("Status: Authenticated (via %s)\n", config.EnvVarAuthToken)
 		fmt.Println("  Source:  environment variable")
-		fmt.Println("  Token:   Valid (no expiry tracking for env tokens)")
+		if rt := os.Getenv(config.EnvVarRefreshToken); rt != "" {
+			fmt.Println("  Refresh: enabled (auto-refresh on expiry)")
+			if exp, err := jwt.DecodeExpiry(t); err == nil {
+				if time.Now().After(exp.Add(-60 * time.Second)) {
+					fmt.Printf("  Token:   Expired (will auto-refresh on next use)\n")
+				} else {
+					remaining := time.Until(exp).Round(time.Second)
+					fmt.Printf("  Token:   Valid (expires in %s)\n", remaining)
+				}
+			} else {
+				fmt.Println("  Token:   Valid (non-JWT, refresh on 401)")
+			}
+		} else {
+			fmt.Println("  Token:   Valid (no refresh available)")
+		}
 		return nil
 	}
 
@@ -276,13 +315,12 @@ func handleToken() error {
 
 // getValidToken loads the token and refreshes if expired.
 // It also loads the DPoP key into the package-level dpopKey variable.
+// When SAVE_TO_SPOTIFY_AUTH_TOKEN is set and SAVE_TO_SPOTIFY_REFRESH_TOKEN
+// is also set, it may auto-refresh the token if the JWT expiry indicates
+// the access token has expired.
 func getValidToken() (*config.TokenData, error) {
 	if t := os.Getenv(config.EnvVarAuthToken); t != "" {
-		dpopKey = nil
-		return &config.TokenData{
-			AccessToken: t,
-			TokenType:   "Bearer",
-		}, nil
+		return getValidTokenFromEnv(t)
 	}
 
 	token, err := config.LoadToken()
@@ -316,6 +354,142 @@ func getValidToken() (*config.TokenData, error) {
 	}
 
 	return newToken, nil
+}
+
+// getValidTokenFromEnv handles auth when SAVE_TO_SPOTIFY_AUTH_TOKEN is set.
+// If SAVE_TO_SPOTIFY_REFRESH_TOKEN is also set, it can auto-refresh expired
+// tokens by decoding the JWT expiry.
+func getValidTokenFromEnv(accessToken string) (*config.TokenData, error) {
+	dpopKey = nil
+
+	refreshToken := os.Getenv(config.EnvVarRefreshToken)
+	if refreshToken == "" {
+		return &config.TokenData{
+			AccessToken: accessToken,
+			TokenType:   "Bearer",
+		}, nil
+	}
+
+	expiresAt, err := jwt.DecodeExpiry(accessToken)
+	if err != nil || time.Now().After(expiresAt.Add(-60*time.Second)) {
+		// Token is expired or we can't decode JWT — try to refresh
+		if err == nil {
+			info("Token (from env) expired at %s, refreshing...\n", expiresAt.Local().Format(time.RFC822))
+		}
+
+		if dpKey := os.Getenv(config.EnvVarDPoPKey); dpKey != "" {
+			key, err := auth.UnmarshalDPoPKey([]byte(dpKey))
+			if err != nil {
+				return nil, fmt.Errorf("invalid %s: %w", config.EnvVarDPoPKey, err)
+			}
+			dpopKey = key
+		}
+
+		newToken, err := auth.RefreshAccessToken(httpClient, refreshToken, dpopKey)
+		if err != nil {
+			return nil, fmt.Errorf("token refresh failed (check %s): %w", config.EnvVarRefreshToken, err)
+		}
+
+		if newToken.RefreshToken == "" {
+			newToken.RefreshToken = refreshToken
+		}
+
+		info("Token refreshed — new expiry: %s\n", newToken.ExpiresAt.Local().Format(time.RFC822))
+		return newToken, nil
+	}
+
+	return &config.TokenData{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+		TokenType:    "Bearer",
+	}, nil
+}
+
+// handleAuthExport prints shell-exportable environment variables for CI/CD.
+func handleAuthExport(args []string) error {
+	jsonOutput := false
+	for _, a := range args {
+		if a == "--json" {
+			jsonOutput = true
+		} else if a == "-h" || a == "--help" {
+			fmt.Printf("Usage: %s auth export [--json]\n\nPrint environment variable exports for CI/CD setup.\n", binName)
+			return nil
+		}
+	}
+
+	// Prefer env var, fall back to file-based token
+	token, err := func() (*config.TokenData, error) {
+		if t := os.Getenv(config.EnvVarAuthToken); t != "" {
+			return &config.TokenData{AccessToken: t}, nil
+		}
+		return config.LoadToken()
+	}()
+	if err != nil {
+		return err
+	}
+
+	// Get refresh token from env var or file-based token
+	refreshToken := os.Getenv(config.EnvVarRefreshToken)
+	if refreshToken == "" && token.RefreshToken != "" {
+		refreshToken = token.RefreshToken
+	}
+
+	// Get DPoP key from env var or disk
+	dpKey := os.Getenv(config.EnvVarDPoPKey)
+	if dpKey == "" {
+		data, err := config.LoadDPoPKey()
+		if err == nil && data != nil {
+			dpKey = string(data)
+		}
+	}
+
+	if jsonOutput {
+		out := map[string]any{
+			"SAVE_TO_SPOTIFY_AUTH_TOKEN": token.AccessToken,
+		}
+		if refreshToken != "" {
+			out["SAVE_TO_SPOTIFY_REFRESH_TOKEN"] = refreshToken
+		}
+		if dpKey != "" {
+			out["SAVE_TO_SPOTIFY_DPOP_KEY"] = dpKey
+		}
+		return printJSON(out)
+	}
+
+	fmt.Printf("export %s=%s\n", config.EnvVarAuthToken, shellQuote(token.AccessToken))
+	if refreshToken != "" {
+		fmt.Printf("export %s=%s\n", config.EnvVarRefreshToken, shellQuote(refreshToken))
+	}
+	if dpKey != "" {
+		fmt.Printf("export %s=%s\n", config.EnvVarDPoPKey, shellQuote(dpKey))
+	}
+	return nil
+}
+
+// handleAuthRefresh forces a token refresh for file-based or env-var-based tokens.
+func handleAuthRefresh() error {
+	token, err := getValidToken()
+	if err != nil {
+		return err
+	}
+
+	if config.JSONMode() {
+		return printJSON(map[string]any{
+			"access_token": token.AccessToken,
+			"expires_at":   token.ExpiresAt,
+		})
+	}
+
+	fmt.Println("Token refreshed successfully.")
+	fmt.Printf("  Expires at: %s\n", token.ExpiresAt.Local().Format(time.RFC822))
+	return nil
+}
+
+// shellQuote quotes a string for safe use in shell export statements.
+func shellQuote(s string) string {
+	// Use single quotes, escape any single quotes inside
+	escaped := strings.ReplaceAll(s, "'", "'\\''")
+	return "'" + escaped + "'"
 }
 
 // loadDPoPKey loads the persisted DPoP key into the package-level dpopKey variable.

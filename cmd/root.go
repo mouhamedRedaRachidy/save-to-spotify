@@ -145,6 +145,8 @@ Commands:
   auth login              Authenticate with Spotify
   auth status             Show current authentication status
   auth logout             Remove stored credentials
+  auth export             Print environment variable exports for CI/CD
+  auth refresh            Force-refresh the stored token
   timeline                Manage timeline (chapters + images + links + Spotify references)
   timeline get <id>       Get timeline for an episode
   timeline set            Set (replace) timeline from a JSON file
@@ -165,12 +167,14 @@ Note: Show and episode metadata is immutable after creation. To modify,
 delete and recreate with the desired fields.
 
 Environment variables:
-  SAVE_TO_SPOTIFY_AUTH_TOKEN    Bearer token (skips OAuth; no refresh)
-  SAVE_TO_SPOTIFY_BACKEND_URL   Override the backend URL (default: https://saveto.spotify.com)
-  SAVE_TO_SPOTIFY_TIMEOUT       API timeout duration (e.g. 30s, 2m)
-  SAVE_TO_SPOTIFY_CLIENT_ID     OAuth client ID override
-  SAVE_TO_SPOTIFY_NO_UPDATE_CHECK    Disable the passive update check that runs after successful commands
-  SAVE_TO_SPOTIFY_RELEASES_URL       Override the releases download URL
-  SAVE_TO_SPOTIFY_RELEASES_API_URL   Override the version check URL
+  SAVE_TO_SPOTIFY_AUTH_TOKEN        Bearer token (skips OAuth; auto-refresh via SAVE_TO_SPOTIFY_REFRESH_TOKEN)
+  SAVE_TO_SPOTIFY_REFRESH_TOKEN     Refresh token (enables auto-refresh for CI/CD, use with AUTH_TOKEN)
+  SAVE_TO_SPOTIFY_DPOP_KEY          DPoP private key JSON (required for refresh if token is DPoP-bound)
+  SAVE_TO_SPOTIFY_BACKEND_URL       Override the backend URL (default: https://saveto.spotify.com)
+  SAVE_TO_SPOTIFY_TIMEOUT           API timeout duration (e.g. 30s, 2m)
+  SAVE_TO_SPOTIFY_CLIENT_ID         OAuth client ID override
+  SAVE_TO_SPOTIFY_NO_UPDATE_CHECK   Disable the passive update check that runs after successful commands
+  SAVE_TO_SPOTIFY_RELEASES_URL      Override the releases download URL
+  SAVE_TO_SPOTIFY_RELEASES_API_URL  Override the version check URL
 `, binName)
 }
