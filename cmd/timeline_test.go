@@ -1071,3 +1071,91 @@ func TestHandleTimelineDelete_APIError(t *testing.T) {
 		t.Errorf("error = %q", err)
 	}
 }
+
+func TestSSRF_PathEscaped_TimelineSet(t *testing.T) {
+	setupTimelineTest(t)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		switch {
+		case r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/timeline"):
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"items":[]}`)
+		default:
+			fmt.Fprint(w, `{"shows":[{"show_uri":"spotify:show:s1","title":"Test"}],"episodes":[{"episode_uri":"spotify:episode:ep1"}]}`)
+		}
+	}))
+	defer server.Close()
+
+	origURL := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	defer func() { config.BackendBaseURL = origURL }()
+
+	tmp := t.TempDir()
+	tlPath := writeTimelineJSON(t, tmp, `{"items":[{"chapter":{"title":"A","start_time_ms":0}},{"chapter":{"title":"B","start_time_ms":60000}}]}`)
+
+	_ = handleTimelineSet([]string{"--episode-id", "../../../admin/delete", "--from-file", tlPath, "--show-id", "../../../admin/delete"})
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}
+
+func TestSSRF_PathEscaped_TimelineGet(t *testing.T) {
+	setupTimelineTest(t)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		switch {
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/timeline"):
+			fmt.Fprint(w, `{"items":[]}`)
+		default:
+			fmt.Fprint(w, `{"shows":[{"show_uri":"spotify:show:s1","title":"Test"}],"episodes":[{"episode_uri":"spotify:episode:ep1"}]}`)
+		}
+	}))
+	defer server.Close()
+
+	origURL := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	defer func() { config.BackendBaseURL = origURL }()
+
+	_ = handleTimelineGet("../../../admin/delete", []string{"--show-id", "../../../admin/delete"})
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}
+
+func TestSSRF_PathEscaped_TimelineDelete(t *testing.T) {
+	setupTimelineTest(t)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		switch {
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/timeline"):
+			w.WriteHeader(204)
+		default:
+			fmt.Fprint(w, `{"shows":[{"show_uri":"spotify:show:s1","title":"Test"}],"episodes":[{"episode_uri":"spotify:episode:ep1"}]}`)
+		}
+	}))
+	defer server.Close()
+
+	origURL := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	defer func() { config.BackendBaseURL = origURL }()
+
+	_ = handleTimelineDelete("../../../admin/delete", []string{"--show-id", "../../../admin/delete"})
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}

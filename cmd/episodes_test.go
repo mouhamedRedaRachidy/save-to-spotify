@@ -675,6 +675,115 @@ func TestHandleEpisodesDelete_RejectsExtraArgs(t *testing.T) {
 	}
 }
 
+// TestSSRF_PathEscaped_ListEpisodes verifies that path traversal in showID
+// is encoded and does not reach a different API endpoint.
+func TestSSRF_PathEscaped_ListEpisodes(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		json.NewEncoder(w).Encode(listEpisodesResponse{Episodes: nil})
+	}))
+	defer server.Close()
+
+	config.SaveToken(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	})
+
+	original := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	t.Cleanup(func() { config.BackendBaseURL = original })
+
+	// Malicious ID with path traversal
+	_, _ = listEpisodes(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	}, "../../../admin/delete")
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}
+
+func TestSSRF_PathEscaped_HandleEpisodesDelete(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	config.SaveToken(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	})
+
+	original := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	t.Cleanup(func() { config.BackendBaseURL = original })
+
+	_ = handleEpisodesDelete("../../../admin/delete", nil)
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}
+
+func TestSSRF_PathEscaped_FetchEpisodeReadiness(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		json.NewEncoder(w).Encode(episodeReadinessResponse{
+			EpisodeURI: "spotify:episode:test",
+			Readiness:  "READY",
+		})
+	}))
+	defer server.Close()
+
+	config.SaveToken(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	})
+
+	original := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	t.Cleanup(func() { config.BackendBaseURL = original })
+
+	_, _ = fetchEpisodeReadiness(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	}, "../../../admin/delete")
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}
+
 func TestEpisodeShowIDStripping(t *testing.T) {
 	// Verify that show ID extraction from URI works
 	tests := []struct {

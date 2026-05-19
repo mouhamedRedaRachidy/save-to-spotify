@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -279,5 +281,64 @@ func TestResolveOrCreateShow_NewShowAlwaysCreates(t *testing.T) {
 	}
 	if showID != "spotify:show:brandnew" {
 		t.Errorf("showID = %q, want %q", showID, "spotify:show:brandnew")
+	}
+}
+
+func TestSSRF_PathEscaped_HandleUploadCreateEpisode(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	testFile := filepath.Join(tmp, "episode.mp3")
+	if err := os.WriteFile(testFile, []byte("fake audio"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		if r.URL.Path == "/api/v1/shows" && r.Method == "GET" {
+			json.NewEncoder(w).Encode(listShowsResponse{
+				Shows: []ShowSummary{
+					{ShowURI: "spotify:show:../../../admin/delete", Title: "Malicious", CreatedAt: "2026-03-10T12:00:00Z"},
+				},
+			})
+			return
+		}
+		if r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/episodes") {
+			w.WriteHeader(http.StatusCreated)
+			json.NewEncoder(w).Encode(episodeCreateResponse{
+				EpisodeURI: "spotify:episode:ep123",
+				Status:     "PROCESSING",
+				MultipartUploadURLs: []multipartUploadURL{
+					{SignedURL: server.URL + "/upload", PartNumber: 1},
+				},
+			})
+			return
+		}
+		if r.Method == http.MethodPut {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.Error(w, "not found", 404)
+	}))
+	defer server.Close()
+
+	config.SaveToken(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	})
+
+	original := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	t.Cleanup(func() { config.BackendBaseURL = original })
+
+	_ = handleUpload([]string{testFile, "--title", "Test Episode", "--show-id", "../../../admin/delete"})
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
 	}
 }

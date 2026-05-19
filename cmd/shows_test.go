@@ -441,3 +441,65 @@ func TestHandleShows_Routing(t *testing.T) {
 		t.Error("expected error for get without ID")
 	}
 }
+
+func TestSSRF_PathEscaped_ShowsGet(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		fmt.Fprint(w, `{"show_uri":"spotify:show:test","title":"Test"}`)
+	}))
+	defer server.Close()
+
+	config.SaveToken(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	})
+
+	original := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	t.Cleanup(func() { config.BackendBaseURL = original })
+
+	_ = handleShowsGet("../../../admin/delete")
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}
+
+func TestSSRF_PathEscaped_ShowsDelete(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	var capturedPath string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capturedPath = r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+
+	config.SaveToken(&config.TokenData{
+		AccessToken:  "test-token",
+		RefreshToken: "test-refresh",
+		TokenType:    "Bearer",
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+	})
+
+	original := config.BackendBaseURL
+	config.BackendBaseURL = server.URL
+	t.Cleanup(func() { config.BackendBaseURL = original })
+
+	_ = handleShowsDelete("../../../admin/delete")
+	if strings.Contains(capturedPath, "../") {
+		t.Errorf("path traversal detected in URL path (unescaped): %s", capturedPath)
+	}
+	if !strings.Contains(capturedPath, "%2F") {
+		t.Errorf("expected path-escaped URL, got: %s", capturedPath)
+	}
+}

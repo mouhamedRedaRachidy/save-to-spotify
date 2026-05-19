@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/spotify/save-to-spotify/config"
@@ -305,7 +306,7 @@ func handleShowsDelete(id string) error {
 		return err
 	}
 
-	url := config.BackendURL(fmt.Sprintf("/shows/%s", id))
+	url := config.BackendURL(fmt.Sprintf("/shows/%s", url.PathEscape(id)))
 	req, err := http.NewRequestWithContext(context.Background(), "DELETE", url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
@@ -354,7 +355,7 @@ func handleShowsGet(id string) error {
 	// Strip URI prefix if provided
 	id = strings.TrimPrefix(id, "spotify:show:")
 
-	req, err := http.NewRequestWithContext(context.Background(), "GET", config.BackendURL(fmt.Sprintf("/shows/%s", id)), nil)
+	req, err := http.NewRequestWithContext(context.Background(), "GET", config.BackendURL(fmt.Sprintf("/shows/%s", url.PathEscape(id))), nil)
 	if err != nil {
 		return fmt.Errorf("failed to create request: %w", err)
 	}
