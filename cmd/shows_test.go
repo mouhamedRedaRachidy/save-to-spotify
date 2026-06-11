@@ -20,6 +20,7 @@ func TestParseShowCreateFlags_AllExplicit(t *testing.T) {
 		"--summary", "A great show",
 		"--image", "cover.jpg",
 		"--language", "en",
+		"--email", "owner@example.com",
 	}
 
 	f, err := parseShowCreateFlags(args)
@@ -38,6 +39,9 @@ func TestParseShowCreateFlags_AllExplicit(t *testing.T) {
 	}
 	if f.language != "en" {
 		t.Errorf("language = %q, want %q", f.language, "en")
+	}
+	if f.email != "owner@example.com" {
+		t.Errorf("email = %q, want %q", f.email, "owner@example.com")
 	}
 }
 
@@ -104,6 +108,7 @@ func TestShowCreateRequestJSON(t *testing.T) {
 		Summary:    "Description",
 		Language:   "en",
 		ImageToken: "tok_abc123",
+		Email:      "owner@example.com",
 	}
 
 	data, err := json.Marshal(req)
@@ -117,11 +122,15 @@ func TestShowCreateRequestJSON(t *testing.T) {
 	}
 
 	// Verify JSON keys match API spec
-	expectedKeys := []string{"title", "summary", "language", "image_token"}
+	expectedKeys := []string{"title", "summary", "language", "image_token", "email"}
 	for _, key := range expectedKeys {
 		if _, ok := raw[key]; !ok {
 			t.Errorf("missing JSON key %q", key)
 		}
+	}
+
+	if raw["email"] != "owner@example.com" {
+		t.Errorf("email = %v, want %q", raw["email"], "owner@example.com")
 	}
 
 	// image_token should be omitted when empty
@@ -135,6 +144,9 @@ func TestShowCreateRequestJSON(t *testing.T) {
 	json.Unmarshal(data2, &raw2)
 	if _, ok := raw2["image_token"]; ok {
 		t.Error("image_token should be omitted when empty")
+	}
+	if _, ok := raw2["email"]; ok {
+		t.Error("email should be omitted when empty")
 	}
 }
 

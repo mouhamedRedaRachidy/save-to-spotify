@@ -23,6 +23,7 @@ type uploadFlags struct {
 	summary  string
 	image    string // local image file path (.jpg/.png, max 1 MB)
 	language string
+	email    string // owner email for Spotify for Creators fallback
 }
 
 func parseUploadFlags(args []string) (*uploadFlags, error) {
@@ -76,6 +77,12 @@ func parseUploadFlags(args []string) (*uploadFlags, error) {
 			}
 			i++
 			f.language = args[i]
+		case "--email":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("--email requires a value")
+			}
+			i++
+			f.email = args[i]
 		default:
 			return nil, fmt.Errorf("unknown flag: %s", args[i])
 		}
@@ -109,6 +116,7 @@ Optional flags:
   --summary <text>        Episode description
   --image <path>          Cover image file (.jpg/.png, max 1 MB)
   --language <code>       Language code (default: en)
+  --email <address>       Owner email for Spotify for Creators management access
 
 Examples:
   save-to-spotify upload episode.mp3 --title "My First Episode"
@@ -303,6 +311,7 @@ func createShow(flags *uploadFlags, token *config.TokenData) (string, error) {
 		Summary:    "(no description)",
 		Language:   lang,
 		ImageToken: imageToken,
+		Email:      flags.email,
 	}
 
 	body, err := json.Marshal(reqBody)

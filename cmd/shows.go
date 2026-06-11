@@ -154,6 +154,7 @@ type showCreateFlags struct {
 	summary  string
 	image    string // local image file path (.jpg/.png, max 1 MB)
 	language string
+	email    string // owner email for Spotify for Creators fallback
 }
 
 func parseShowCreateFlags(args []string) (*showCreateFlags, error) {
@@ -187,6 +188,12 @@ func parseShowCreateFlags(args []string) (*showCreateFlags, error) {
 			}
 			i++
 			f.language = args[i]
+		case "--email":
+			if i+1 >= len(args) {
+				return nil, fmt.Errorf("--email requires a value")
+			}
+			i++
+			f.email = args[i]
 		default:
 			return nil, fmt.Errorf("unknown flag: %s", args[i])
 		}
@@ -208,6 +215,7 @@ type showCreateRequest struct {
 	Summary    string `json:"summary"`
 	Language   string `json:"language"`
 	ImageToken string `json:"image_token,omitempty"`
+	Email      string `json:"email,omitempty"`
 }
 
 type showCreateResponse struct {
@@ -226,6 +234,7 @@ Optional flags:
   --summary <text>       Show description (default: "(no description)")
   --image <path>         Cover image file (.jpg/.png, max 1 MB)
   --language <code>      Language code (default: en)
+  --email <address>      Owner email for Spotify for Creators management access
 `, binName)
 }
 
@@ -255,6 +264,7 @@ func handleShowsCreate(args []string) error {
 		Summary:    flags.summary,
 		Language:   flags.language,
 		ImageToken: imageToken,
+		Email:      flags.email,
 	}
 
 	body, err := json.Marshal(reqBody)

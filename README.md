@@ -124,6 +124,7 @@ save-to-spotify upload <file> --title <title> [flags]
 | `--summary` | Episode description |
 | `--image` | Cover image file (`.jpg`/`.png`, max 1 MB) |
 | `--language` | Language code (default: `en`) |
+| `--email` | Owner email for Spotify for Creators management access |
 
 If `--show-id` or `--new-show` is not specified, the CLI will use your most recently created show, or create a new one if none exists.
 
@@ -174,6 +175,7 @@ save-to-spotify shows delete <id>
 | `--summary` | Show description (default: "(no description)") |
 | `--image` | Cover image file (`.jpg`/`.png`, max 1 MB) |
 | `--language` | Language code (default: `en`) |
+| `--email` | Owner email for Spotify for Creators management access |
 
 ### episodes
 
