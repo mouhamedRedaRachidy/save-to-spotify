@@ -150,6 +150,8 @@ save-to-spotify upload ./briefing.mp3 \
 
 Shows are containers for your saved content. You can use a single show for everything or create separate shows to organize by topic (e.g. "Daily Briefings", "Language Practice", "Meeting Recaps").
 
+> **Note:** Show metadata (title, description, image) is **immutable after creation** — the Spotify Web API does not provide an update endpoint for shows. To correct metadata, you must delete the show and re-upload. Consider your initial show title and settings final before creating a show.
+
 ```bash
 # List your shows
 save-to-spotify shows
